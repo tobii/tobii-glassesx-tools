@@ -1,0 +1,318 @@
+# Builds and publishes a release.
+#
+# Push a tag and this produces the archives, the pieces the LGPL requires, the FFmpeg
+# source they were built from, and checksums for all of it. It stops at a draft: someone
+# reads it and presses publish. Nothing here makes a release visible on its own.
+# The Windows and macOS programs in the draft are signed before it is published.
+#
+#   1. set the version in meson.build
+#   2. commit it
+#   3. tag v<that version> and push the tag
+#
+# The tag and the version in the file must agree, and the build refuses if they do not:
+# a release whose program reports a different version than the tag it came from is a
+# thing nobody can reason about afterwards.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  # So the whole thing can be exercised without inventing a tag. It builds and uploads
+  # the artifacts, and creates no release.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The oldest macOS the programs run on. Apple's compiler otherwise targets the version of
+  # the machine that builds, so a runner upgrade would quietly drop users on older
+  # versions. Read by the compiler for both FFmpeg and our code; ignored elsewhere.
+  MACOSX_DEPLOYMENT_TARGET: '14.0'
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: 'utf-8'
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+          - name: macos-universal
+            os: macos-15
+            macos_archs: arm64 x86_64
+            arch_args: -arch arm64 -arch x86_64
+          - name: windows-x86_64
+            os: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Check the tag against the version in the build
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          declared=$(grep -m1 "version:" meson.build | sed "s/.*version: *'\([^']*\)'.*/\1/")
+          tagged=${GITHUB_REF_NAME#v}
+          echo "meson.build says $declared, the tag says $tagged"
+          if [ "$declared" != "$tagged" ]; then
+            echo "the tag and meson.build disagree; set the version, commit, then tag"
+            exit 1
+          fi
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install 'meson==1.9.1' ninja
+
+      - name: Install an assembler, and an encoder to test against
+        run: |
+          case "${{ runner.os }}" in
+            Linux)   sudo apt-get update && sudo apt-get install -y nasm ffmpeg ;;
+            macOS)   brew install nasm ffmpeg ;;
+            Windows) choco install nasm ffmpeg --no-progress -y
+                     echo "C:\\Program Files\\NASM" >> "$GITHUB_PATH" ;;
+          esac
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Keep GNU link.exe from shadowing the MSVC linker
+        if: runner.os == 'Windows'
+        run: |
+          if [ -f /usr/bin/link.exe ]; then
+            mv /usr/bin/link.exe /usr/bin/gnu-link.exe
+          fi
+
+      - name: Set up MSYS2
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: MINGW64
+          update: false
+          install: make diffutils
+          # So the Microsoft compiler is visible inside this shell. FFmpeg's configure
+          # tests the compiler before anything else and fails outright without it.
+          path-type: inherit
+
+      # A release is built from nothing cached, so what ships is what these sources
+      # produce rather than what some earlier run left behind.
+      - name: Build FFmpeg
+        if: runner.os != 'Windows'
+        env:
+          GGO_MACOS_ARCHS: ${{ matrix.macos_archs }}
+        run: scripts/build-ffmpeg.sh
+
+      - name: Build FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: scripts/build-ffmpeg.sh
+
+      # Linux alone is built inside a container, because where a Linux binary runs is
+      # decided by the C library it was compiled against. See the CI workflow, which
+      # holds the same floor and explains it.
+      - name: Build, in an old container on Linux
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD":/src -w /src quay.io/pypa/manylinux_2_28_x86_64 \
+            bash -euo pipefail -c '
+              yum install -y -q nasm
+              export PATH=/opt/python/cp311-cp311/bin:$PATH
+              pip install --quiet "meson==1.9.1" ninja
+              meson setup build --buildtype release \
+                -Dstrict=false \
+                -Dffmpeg_prefix=/src/third_party/ffmpeg \
+                -Dcpp_link_args="-static-libstdc++ -static-libgcc"
+              meson compile -C build
+              meson test -C build --suite glasses-gaze-overlay --print-errorlogs
+            '
+          sudo chown -R "$(id -u):$(id -g)" build third_party subprojects
+
+      - name: Build
+        if: runner.os != 'Linux'
+        run: |
+          if [ -n "${{ matrix.arch_args }}" ]; then
+            meson setup build --buildtype release \
+              -Dffmpeg_prefix="$PWD/third_party/ffmpeg" \
+              -Dcpp_args="${{ matrix.arch_args }}" \
+              -Dc_args="${{ matrix.arch_args }}" \
+              -Dcpp_link_args="${{ matrix.arch_args }}" \
+              -Dc_link_args="${{ matrix.arch_args }}"
+          else
+            meson setup build --buildtype release -Dffmpeg_prefix="$PWD/third_party/ffmpeg"
+          fi
+          meson compile -C build
+          meson test -C build --suite glasses-gaze-overlay --print-errorlogs
+
+      # Whole recordings through the program that is about to be published, not through
+      # one built differently earlier.
+      #
+      # On Linux the runner is called directly. The build was configured inside the
+      # container, which has no ffprobe, so the build defines no conformance test there,
+      # and Meson run out here would try to reconfigure with the container's paths.
+      # The program is built to run on any distribution, so it is tested on this one.
+      - name: Conformance
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            python3 tests/conformance/runner/run.py build/glasses-gaze-overlay
+          else
+            meson test -C build --suite conformance --print-errorlogs -v
+          fi
+
+      # Each architecture in the program must ask for exactly the macOS the README
+      # promises, so a runner or toolchain change that moves it fails here rather than as
+      # a program that refuses to start on someone's older Mac.
+      - name: Check the oldest macOS the program runs on
+        if: runner.os == 'macOS'
+        run: |
+          vtool -show-build ./build/glasses-gaze-overlay
+          found="$(vtool -show-build ./build/glasses-gaze-overlay \
+            | awk '$1 == "minos" {print $2}' | sort -u)"
+          if [ "$found" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+            echo "expected minos $MACOSX_DEPLOYMENT_TARGET, found: $found" >&2
+            exit 1
+          fi
+
+      - name: Package
+        run: scripts/package-release.sh "${{ matrix.name }}" build dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          # Unsigned, and only needed until the publish job below has collected them.
+          # The release is the place to download from.
+          retention-days: 7
+
+      # Published once, from one platform: it is the same source whoever built it, and
+      # the license asks for the source that corresponds to the binaries.
+      - name: Keep the FFmpeg source the release was built from
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ffmpeg-source
+          path: third_party/cache/ffmpeg-*.tar.xz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Draft the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: incoming
+
+      - name: Gather the files and check them
+        run: |
+          mkdir -p release
+          find incoming -type f -exec cp {} release/ \;
+          cd release
+
+          # What each builder recorded, checked here: it proves the archives are the ones
+          # that were built and tested, not something a transfer altered.
+          cat SHA256SUMS-* > ../from-builders
+          rm -f SHA256SUMS-*
+          sha256sum --check ../from-builders
+
+          # Then one list covering everything, written in one place so every line has the
+          # same shape -- the builders do not agree on that -- and so nothing is left out.
+          # The FFmpeg source was, and it is the file whose provenance the license rests on.
+          sha256sum -- * > ../all-sums
+          mv ../all-sums SHA256SUMS
+
+          ls -1sh
+          echo "covered:"
+          cut -c67- SHA256SUMS | sed 's/^/  /'
+
+      - name: Draft it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --draft \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Command-line tools for recordings made with Tobii Glasses X.
+
+          This release contains \`glasses-gaze-overlay\`, which draws the wearer's gaze
+          point onto a recording's scene video and saves it as a new video.
+
+          ## Download
+
+          | Platform | File |
+          | --- | --- |
+          | Windows (x86_64) | \`tobii-glassesx-tools-${GITHUB_REF_NAME#v}-windows-x86_64.zip\` |
+          | macOS 14 or newer (Apple Silicon and Intel) | \`tobii-glassesx-tools-${GITHUB_REF_NAME#v}-macos-universal.tar.gz\` |
+          | Linux (x86_64) | \`tobii-glassesx-tools-${GITHUB_REF_NAME#v}-linux-x86_64.tar.gz\` |
+
+          ## Get started
+
+          1. Extract the archive. It contains a folder named \`tobii-glassesx-tools\`
+             with the program in it.
+          2. Open a terminal in that folder and give the program a recording folder:
+
+             \`\`\`
+             glasses-gaze-overlay path/to/recording
+             \`\`\`
+
+             The new video is saved next to the recording folder.
+
+          Run \`glasses-gaze-overlay --help\` to see all options, such as cutting out a
+          clip or processing several recordings at once. The
+          [README](https://github.com/tobii/tobii-glassesx-tools#readme) has more examples.
+
+          ### Windows
+
+          <!-- signing:windows -->
+          This build is not signed yet. Windows may warn about it, and Microsoft
+          Defender may block or remove it. If it does, open Windows Security, go to
+          Protection history, and choose Restore.
+          <!-- /signing:windows -->
+
+          ### macOS
+
+          <!-- signing:macos -->
+          This build is not signed yet, so macOS will refuse to open it at first.
+          Extract the archive in Terminal and clear the download mark:
+
+          \`\`\`
+          tar -xzf tobii-glassesx-tools-*-macos-universal.tar.gz
+          xattr -dr com.apple.quarantine tobii-glassesx-tools
+          \`\`\`
+          <!-- /signing:macos -->
+
+          <!-- The text between each pair of signing markers is replaced when that
+          platform's build is signed. Do not remove the markers. -->
+
+          ### Linux
+
+          The program uses your system's \`ffmpeg\` to write video. Install it from your
+          distribution if you don't already have it, for example
+          \`sudo apt install ffmpeg\`.
+
+          ## Other files
+
+          You don't need these to use the tools.
+
+          - \`SHA256SUMS\`: checksums for checking that your download is complete and
+            unchanged.
+          - \`ffmpeg-*.tar.xz\` and the \`-relinking.tar.gz\` files: the tools use FFmpeg,
+            which is licensed under the LGPL. These files let you rebuild the tools with
+            your own version of FFmpeg." \
+            release/*

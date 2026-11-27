@@ -1,0 +1,345 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Monthly, so runner-image and dependency rot surfaces while it is cheap to fix.
+    - cron: '0 4 1 * *'
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Only supersede runs on a pull request, where an older run of a branch that has moved
+  # on tells nobody anything. On the main branch every commit gets a full run: canceling
+  # meant the slowest platform never finished, so it was never verified -- and because a
+  # canceled job saves no cache, it also never stopped being the slowest.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only. CI runs on pull requests from anyone, and nothing it does needs to change the
+# repository.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The oldest macOS the programs run on. Apple's compiler otherwise targets the version of
+  # the machine that builds, so a runner upgrade would quietly drop users on older
+  # versions. Read by the compiler for both FFmpeg and our code; ignored elsewhere.
+  MACOSX_DEPLOYMENT_TARGET: '14.0'
+  # The build system logs whatever the tests wrote. On Windows its console encoding
+  # cannot represent every byte, and it fails outright rather than substituting: tests
+  # passed and the job still failed, on an encoding error inside the reporting.
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: 'utf-8'
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Runner images are pinned deliberately. Never use -latest: an image that is
+          # retired turns a working build into an unreproducible one, with no warning.
+          - name: Linux x86_64
+            os: ubuntu-22.04
+          - name: macOS arm64
+            os: macos-15
+
+          # Intel Macs. Built on Apple Silicon because Intel runners are being retired
+          # and were never allocated to this project. FFmpeg is built once per
+          # architecture and combined, because a universal program needs universal
+          # libraries to link against.
+          - name: macOS universal
+            os: macos-15
+            macos_archs: arm64 x86_64
+            arch_args: -arch arm64 -arch x86_64
+          - name: Windows x86_64
+            os: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # Meson 1.9 at least: older versions give Apple's compiler a libc++ assertion macro
+      # that its library has deprecated, and the warning is an error in our code.
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install 'meson==1.9.1' ninja
+
+      # FFmpeg's assembly needs an assembler the runners do not carry. Without it
+      # configure offers a "crippled build" instead, which is not what we want to ship.
+      #
+      # The ffmpeg program is a separate matter: the runners carry no H.264 encoder at
+      # all, so without it nothing here can encode and the conformance corpus will have
+      # nothing to run against.
+      - name: Install an assembler, and an encoder to test against
+        run: |
+          case "${{ runner.os }}" in
+            Linux)   sudo apt-get update && sudo apt-get install -y nasm ffmpeg ;;
+            macOS)   brew install nasm ffmpeg ;;
+            Windows) choco install nasm ffmpeg --no-progress -y
+                     echo "C:\\Program Files\\NASM" >> "$GITHUB_PATH" ;;
+          esac
+
+      # Meson finds cl.exe only inside the developer environment.
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      # Git for Windows ships a GNU link.exe in the same directory as the bash we run
+      # these steps under, and it shadows the MSVC linker of the same name. Take it out
+      # of the way rather than reordering PATH, which the developer environment rewrites.
+      - name: Keep GNU link.exe from shadowing the MSVC linker
+        if: runner.os == 'Windows'
+        run: |
+          if [ -f /usr/bin/link.exe ]; then
+            mv /usr/bin/link.exe /usr/bin/gnu-link.exe
+          fi
+
+      - name: Cache subproject downloads
+        uses: actions/cache@v4
+        with:
+          path: subprojects/packagecache
+          key: packagecache-${{ matrix.name }}-${{ hashFiles('subprojects/*.wrap') }}
+
+      # FFmpeg is pinned and built from source rather than discovered, so it has to be
+      # built here too. Cached on the script, which carries the version and the flags:
+      # change either and it is rebuilt.
+      - name: Cache the FFmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: third_party/ffmpeg
+          key: ffmpeg-${{ matrix.name }}-${{ matrix.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+
+      # FFmpeg drives make and awk directly, and the shell Git ships for Windows does
+      # not carry versions of them its build survives. MSYS2 does, and can still drive
+      # the Microsoft compiler.
+      - name: Set up MSYS2
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: MINGW64
+          update: false
+          install: make diffutils
+          path-type: inherit
+
+      - name: Build FFmpeg
+        if: runner.os != 'Windows' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        env:
+          GGO_MACOS_ARCHS: ${{ matrix.macos_archs }}
+        run: scripts/build-ffmpeg.sh
+
+      - name: Build FFmpeg (Windows)
+        if: runner.os == 'Windows' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: scripts/build-ffmpeg.sh
+
+      - name: Configure
+        run: |
+          if [ -n "${{ matrix.arch_args }}" ]; then
+            meson setup build --buildtype release \
+              -Dffmpeg_prefix="$PWD/third_party/ffmpeg" \
+              -Dcpp_args="${{ matrix.arch_args }}" \
+              -Dc_args="${{ matrix.arch_args }}" \
+              -Dcpp_link_args="${{ matrix.arch_args }}" \
+              -Dc_link_args="${{ matrix.arch_args }}"
+          else
+            meson setup build --buildtype release -Dffmpeg_prefix="$PWD/third_party/ffmpeg"
+          fi
+
+      - name: Report configuration
+        run: meson introspect build --projectinfo | python -c "import json,sys; d=json.load(sys.stdin); print(d['descriptive_name'], d['version'])"
+
+      - name: Build
+        run: meson compile -C build
+
+      - name: Test
+        # Our suite only: dependencies register their own tests and their health is
+        # not this project's gate.
+        run: meson test -C build --suite glasses-gaze-overlay --print-errorlogs
+
+      # Whole recordings through the whole program, compared by where the marker lands
+      # and when each frame is -- not by encoded bytes, which differ per platform.
+      - name: Conformance
+        run: meson test -C build --suite conformance --print-errorlogs -v
+
+      # Reports which encoders this machine actually offers, which is the first thing
+      # asked when output differs between platforms.
+      - name: Executable runs
+        run: ./build/glasses-gaze-overlay --version
+
+      # Each architecture in the program must ask for exactly the macOS the README
+      # promises, so a runner or toolchain change that moves it fails here rather than as
+      # a program that refuses to start on someone's older Mac.
+      - name: Check the oldest macOS the program runs on
+        if: runner.os == 'macOS'
+        run: |
+          vtool -show-build ./build/glasses-gaze-overlay
+          found="$(vtool -show-build ./build/glasses-gaze-overlay \
+            | awk '$1 == "minos" {print $2}' | sort -u)"
+          if [ "$found" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+            echo "expected minos $MACOSX_DEPLOYMENT_TARGET, found: $found" >&2
+            exit 1
+          fi
+
+      # So the binary can be tried by hand on a machine that has never had a compiler
+      # on it, which is the only way to find out what it really depends on.
+      - name: Report architectures in the binary
+        if: matrix.arch_args
+        run: lipo -info ./build/glasses-gaze-overlay
+
+      # Not from pull requests. A program built from a change nobody has reviewed yet
+      # should not be downloadable from this repository; the check is what a reviewer
+      # needs, not the binary.
+      - name: Upload the executable
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: glasses-gaze-overlay-${{ matrix.name }}
+          path: |
+            build/glasses-gaze-overlay
+            build/glasses-gaze-overlay.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Report what the executable links against
+        run: |
+          case "${{ runner.os }}" in
+            Linux)   ldd    build/glasses-gaze-overlay   || true ;;
+            macOS)   otool -L build/glasses-gaze-overlay || true ;;
+            Windows) dumpbin //dependents build/glasses-gaze-overlay.exe || true ;;
+          esac
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meson-logs-${{ matrix.name }}
+          path: build/meson-logs/
+          retention-days: 7
+
+  # The release build for Linux. Where a Linux binary will run is decided by the C
+  # library it was compiled against and nothing else, and the runner's is far newer than
+  # the systems people actually have: built there, the program refuses to start on RHEL,
+  # Rocky, or anything a couple of years old. So it is compiled inside a container old
+  # enough to put that floor at glibc 2.28, and the C++ runtime is linked in rather than
+  # expected on the host.
+  portable:
+    name: Linux x86_64 portable
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache subproject downloads
+        uses: actions/cache@v4
+        with:
+          path: subprojects/packagecache
+          key: packagecache-portable-${{ hashFiles('subprojects/*.wrap') }}
+
+      - name: Cache the FFmpeg build
+        uses: actions/cache@v4
+        with:
+          path: third_party/ffmpeg
+          key: ffmpeg-portable-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+
+      # manylinux is maintained for exactly this purpose: an old C library with a current
+      # compiler, which is the combination the language standard and the glibc floor
+      # otherwise pull apart.
+      # Warnings are not fatal here, and only here. The compiler in this image is not one
+      # we chose and is newer than the three the matrix builds with; a diagnostic it alone
+      # emits should not be able to stop a release build. The same code is compiled with
+      # warnings fatal on all three of those, so nothing goes unexamined -- and the log
+      # below still carries whatever this compiler had to say.
+      - name: Build against an old C library
+        run: |
+          docker run --rm -v "$PWD":/src -w /src quay.io/pypa/manylinux_2_28_x86_64 \
+            bash -euo pipefail -c '
+              yum install -y -q nasm
+              export PATH=/opt/python/cp311-cp311/bin:$PATH
+              pip install --quiet "meson==1.9.1" ninja
+              if [ ! -d third_party/ffmpeg ]; then scripts/build-ffmpeg.sh; fi
+              meson setup build --buildtype release \
+                -Dffmpeg_prefix=/src/third_party/ffmpeg \
+                -Dstrict=false \
+                -Dcpp_link_args="-static-libstdc++ -static-libgcc"
+              meson compile -C build
+              meson test -C build --suite glasses-gaze-overlay --print-errorlogs
+            '
+
+      # Everything the container wrote is owned by root, including the downloads and the
+      # FFmpeg build the cache wants to keep. Without this the caches fail to save, and
+      # the next run pays for the same build again.
+      - name: Take ownership of what the container wrote
+        run: sudo chown -R "$(id -u):$(id -g)" build third_party subprojects
+
+      # The point of the exercise, so it is asserted rather than hoped for.
+      - name: Check what it will run on
+        run: |
+          ldd build/glasses-gaze-overlay || true
+
+          if ldd build/glasses-gaze-overlay | grep -q 'libstdc++\|libavcodec'; then
+            echo "expects a library on the host that it should be carrying itself"
+            exit 1
+          fi
+
+          limit=2.28
+          highest=$(objdump -T build/glasses-gaze-overlay |
+                    grep -o 'GLIBC_[0-9.]\+' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          echo "oldest C library it will accept: $highest (limit $limit)"
+          if [ "$(printf '%s\n%s\n' "$highest" "$limit" | sort -V | tail -1)" != "$limit" ]; then
+            echo "needs glibc $highest, newer than the $limit floor this job exists to hold"
+            exit 1
+          fi
+
+      # On the host, whose C library is a different one from the build's: running here at
+      # all is the evidence that the binary travels.
+      - name: Install an encoder to test against
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Conformance
+        run: python3 tests/conformance/runner/run.py build/glasses-gaze-overlay
+
+      # A tar, not a zip: the archive GitHub wraps artifacts in does not carry the
+      # executable bit, and a download nobody can run is a poor first impression.
+      - name: Package
+        run: |
+          mkdir -p dist/glasses-gaze-overlay
+          cp build/glasses-gaze-overlay LICENSE NOTICE dist/glasses-gaze-overlay/
+          chmod +x dist/glasses-gaze-overlay/glasses-gaze-overlay
+          tar -czf glasses-gaze-overlay-linux-x86_64.tar.gz -C dist glasses-gaze-overlay
+          sha256sum glasses-gaze-overlay-linux-x86_64.tar.gz
+
+      # Not from pull requests, for the same reason as above.
+      - name: Upload the archive
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: glasses-gaze-overlay-linux-x86_64-portable
+          path: glasses-gaze-overlay-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  format:
+    name: Format
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y clang-format-15
+
+      - name: Check formatting
+        run: |
+          files=$(git ls-files '*.cpp' '*.hpp')
+          if [ -z "$files" ]; then echo "no sources to check"; exit 0; fi
+          clang-format-15 --style=file --dry-run --Werror $files

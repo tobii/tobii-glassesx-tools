@@ -1,0 +1,26 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message Point2D { float x = 1; float y = 2; }
+message Gaze2D { int64 timestamp_us = 1; Point2D gaze = 2; bool valid = 3; }
+
+message GlassesEvent {
+  int64 timestamp_us = 1;
+  oneof event {
+    EventConnected connected = 2;
+    EventDisconnected disconnected = 3;
+    EventCollectingStarted collecting_started = 4;
+    EventCollectingStopped collecting_stopped = 5;
+    EventFrameDropped frame_dropped = 8;
+  }
+}
+message EventConnected {}
+message EventDisconnected {}
+message EventCollectingStarted {}
+message EventCollectingStopped {}
+message EventFrameDropped {
+  int32 last_frame_number = 1;
+  int64 last_frame_timestamp_us = 2;
+  int64 current_frame_timestamp_us = 3;
+  string info = 4;
+}
