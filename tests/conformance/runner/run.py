@@ -38,6 +38,12 @@ TICK_US = round(1_000_000 / 90_000) + 1
 SCENE_GRAY = 130
 MARKER_RGB = (253, 0, 0)
 
+# What macOS itself writes to stderr on GitHub's virtual Mac runners, which have no
+# video scaler hardware: its video framework reports the paravirtual driver it looked
+# for. A real Mac prints nothing of the kind, and the program cannot prevent it, so it is
+# not counted as the program writing to stderr.
+VIRTUAL_MACHINE_NOISE = ("IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver",)
+
 # How far either side of a ring's edge is not judged. The edge falls between pixels and
 # nothing in SPEC 7 says which side a straddling pixel belongs to, so a band around it
 # is left out rather than pinned to one encoder's rounding.
@@ -275,8 +281,10 @@ def check_case(program: Path, case: Path) -> tuple[list[str], list[str]]:
         # A run that succeeded has nothing to report but its summary, which goes to
         # stdout. Anything on stderr is noise the user would see, such as a library's
         # own notices, which can come once per frame.
-        if run.stderr.strip():
-            failures.append(f"wrote to stderr: {run.stderr.strip().splitlines()[0]}")
+        written = [line for line in run.stderr.splitlines()
+                   if line.strip() and line.strip() not in VIRTUAL_MACHINE_NOISE]
+        if written:
+            failures.append(f"wrote to stderr: {written[0]}")
 
         actual_times = video_timestamps(output)
         if len(actual_times) != len(expected_times):
