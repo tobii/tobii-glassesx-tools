@@ -272,6 +272,11 @@ def check_case(program: Path, case: Path) -> tuple[list[str], list[str]]:
         if run.returncode != 0 or not output.exists():
             reason = run.stderr.strip().splitlines()[-1] if run.stderr.strip() else "no output"
             return [f"the program failed: {reason}"], []
+        # A run that succeeded has nothing to report but its summary, which goes to
+        # stdout. Anything on stderr is noise the user would see, such as a library's
+        # own notices, which can come once per frame.
+        if run.stderr.strip():
+            failures.append(f"wrote to stderr: {run.stderr.strip().splitlines()[0]}")
 
         actual_times = video_timestamps(output)
         if len(actual_times) != len(expected_times):

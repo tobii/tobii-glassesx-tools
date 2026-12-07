@@ -180,6 +180,8 @@ std::string_view helpText()
 
 Status run(std::span<char* const> args, std::ostream& out, std::ostream& err)
 {
+    pipeline::quietLibraryLogging();
+
     const auto parsed = parseOptions(args);
     if (std::holds_alternative<std::string>(parsed))
     {

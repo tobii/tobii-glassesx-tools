@@ -62,6 +62,16 @@ struct TranscodeResult
 /// The default output path for a request, without performing it.
 [[nodiscard]] std::filesystem::path defaultOutputPath(const TranscodeRequest& request);
 
+/// Keep FFmpeg's libraries from writing to the terminal anything short of an error.
+///
+/// They log notices of their own straight to stderr, and some come once per frame:
+/// on Apple Silicon, color conversion announces that it has no accelerated path every
+/// time a marker is drawn. What the program says is set by --quiet and --verbose, and
+/// its failures are reported per recording (SPEC 9), so their notices and warnings are
+/// not for the user.
+/// The level is process-wide; call this once, before any transcode.
+void quietLibraryLogging();
+
 /// Perform one transcode.
 ///
 /// Throws std::runtime_error naming the specific cause for any of the conditions in
