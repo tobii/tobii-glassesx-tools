@@ -8,6 +8,11 @@
 #include "recording/recording.hpp"
 #include "timeline/timeline.hpp"
 
+extern "C"
+{
+#include <libavutil/log.h>
+}
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -165,6 +170,11 @@ std::filesystem::path defaultOutputPath(const TranscodeRequest& request)
     }
 
     return request.output;
+}
+
+void quietLibraryLogging()
+{
+    av_log_set_level(AV_LOG_ERROR);
 }
 
 TranscodeResult transcode(const TranscodeRequest& request)
