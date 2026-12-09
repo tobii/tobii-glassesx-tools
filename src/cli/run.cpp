@@ -18,7 +18,7 @@ namespace ggo::cli
 namespace
 {
 
-constexpr std::string_view kHelp = "Burns a gaze marker into scene video recorded with Tobii Glasses.\n"
+constexpr std::string_view kHelp = "Burns a gaze marker into scene video recorded with Tobii Glasses X.\n"
                                    "\n"
                                    "usage: glasses-gaze-overlay [options] <recording-directory>...\n"
                                    "\n"
@@ -27,7 +27,7 @@ constexpr std::string_view kHelp = "Burns a gaze marker into scene video recorde
                                    "      --stop SECONDS    end it at this point\n"
                                    "      --radius PIXELS   marker radius (default 60)\n"
                                    "      --thickness PX    marker thickness (default 10)\n"
-                                   "      --color COLOR    #rrggbb or a color name (default red)\n"
+                                   "      --color COLOR     #rrggbb or a color name (default red)\n"
                                    "      --opacity FRAC    0 to 1 (default 1)\n"
                                    "      --bitrate RATE    encoder rate, such as 8M (default: aim at the source)\n"
                                    "      --match-size      aim at the recording's own rate, for an output of\n"
