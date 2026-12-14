@@ -1,0 +1,20 @@
+option(
+  'conformance',
+  type: 'boolean',
+  value: true,
+  description: 'Build and run the conformance corpus alongside the unit tests.',
+)
+
+option(
+  'ffmpeg_prefix',
+  type: 'string',
+  value: '',
+  description: 'Where scripts/build-ffmpeg.sh installed FFmpeg. Required: the build will not fall back to an installation the machine happens to have, because its configuration is not ours.',
+)
+
+option(
+  'strict',
+  type: 'boolean',
+  value: true,
+  description: 'Treat this project\'s own warnings as errors',
+)

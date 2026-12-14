@@ -1,0 +1,19 @@
+tobii-glassesx-tools
+Copyright 2026 Tobii AB
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This product bundles FFmpeg libraries (libavformat, libavcodec, libavutil,
+libswscale), licensed under the GNU Lesser General Public License version 2.1 or
+later.
+FFmpeg is configured without --enable-gpl and links no GPL-licensed component.
+The corresponding source, and the means to relink against a modified version, are
+published with each release.
+
+This product contains no audio or video codec: no decoder and no encoder. FFmpeg
+is built with every codec left out, and is used only to read and write the MP4
+container and to convert pictures between color formats. Audio is copied without
+being decoded. Video is decoded and encoded by the operating system on Windows and
+macOS, and on Linux by an ffmpeg program installed on the machine, which this
+product runs as a separate program. Nothing of that program is distributed with
+this product or linked into it, and this product makes no network connections.

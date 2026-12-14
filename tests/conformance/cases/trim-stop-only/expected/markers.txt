@@ -1,0 +1,4 @@
+0 center 32 60 radius 20 thickness 6
+1 center 42 60 radius 20 thickness 6
+2 center 51 60 radius 20 thickness 6
+3 center 61 60 radius 20 thickness 6

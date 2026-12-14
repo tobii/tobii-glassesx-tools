@@ -1,0 +1,26 @@
+# Build directories
+out/
+build*/
+subprojects/*/
+!subprojects/*.wrap
+!subprojects/packagefiles/
+
+# The FFmpeg build, its download and its working tree (scripts/build-ffmpeg.sh)
+third_party/
+
+# Release packaging output
+dist/
+
+# Conformance output
+tests/conformance/actual/
+
+# Python bytecode from the case generator
+__pycache__/
+*.pyc
+
+# Editor and tooling
+.cache/
+compile_commands.json
+.vscode/
+.idea/
+*.swp
