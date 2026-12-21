@@ -76,7 +76,10 @@ TEST_CASE("strings are escaped and bytes are base64")
 {
     const Messages messages{kKinds};
     const auto line = toJsonLine(*messages.make("Kinds", R"(label: "a\"b\\c\nd\001" raw: "abcd")"));
-    CHECK(line.find(R"("label":"a\"b\\c\nd\u0001")") != std::string::npos);
+    // In two pieces: some compilers read a \u inside any string literal, raw ones too,
+    // as a universal character name, and one naming a control character is an error.
+    const std::string escaped{std::string{R"("label":"a\"b\\c\nd\)"} + "u0001\""};
+    CHECK(line.find(escaped) != std::string::npos);
     CHECK(line.find(R"("raw":"YWJjZA==")") != std::string::npos);
 }
 
