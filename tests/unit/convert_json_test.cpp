@@ -1,9 +1,11 @@
+#include "convert/fields.hpp"
 #include "convert/json.hpp"
 
 #include "convert_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <limits>
 #include <string>
 
@@ -63,6 +65,32 @@ TEST_CASE("floating values are as short as reading them back allows, and non-fin
     line = toJsonLine(*record);
     CHECK(line.find(R"("gaze":{"x":"NaN","y":"Infinity"})") != std::string::npos);
     CHECK(line.find(R"("ratio":"-Infinity")") != std::string::npos);
+}
+
+TEST_CASE("the fewest digits, laid out the way std::to_chars lays them out")
+{
+    using ggo::convert::shortest;
+
+    // What std::to_chars writes for each, which this replaces: its floating-point form
+    // is missing from older macOS, so the program would not start there.
+    CHECK(shortest(0.1) == "0.1");
+    CHECK(shortest(0.1F) == "0.1");
+    CHECK(shortest(0.025775000000000003) == "0.025775000000000003");
+    CHECK(shortest(1024.0) == "1024");
+    CHECK(shortest(-0.0) == "-0");
+    CHECK(shortest(0.0F) == "0");
+    CHECK(shortest(123456789.0) == "123456789");
+    CHECK(shortest(1e15) == "1e+15");
+    CHECK(shortest(1e23) == "1e+23");
+    CHECK(shortest(0.0001) == "1e-04");
+    CHECK(shortest(9.999999e-5F) == "9.999999e-05");
+    CHECK(shortest(std::ldexp(1.0, 61)) == "2305843009213693952");
+    CHECK(shortest(std::ldexp(1.0F, 30)) == "1073741824");
+    CHECK(shortest(std::numeric_limits<double>::denorm_min()) == "5e-324");
+    CHECK(shortest(std::numeric_limits<double>::max()) == "1.7976931348623157e+308");
+    CHECK(shortest(std::numeric_limits<float>::denorm_min()) == "1e-45");
+    CHECK(shortest(std::numeric_limits<float>::max()) == "3.4028235e+38");
+    CHECK(shortest(std::ldexp(1.0F, -126)) == "1.1754944e-38");
 }
 
 TEST_CASE("enums are written by name, or by number when the schema has no name for it")
