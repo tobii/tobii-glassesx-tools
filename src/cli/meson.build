@@ -11,7 +11,7 @@ cli_lib = static_library(
   'keep_awake.cpp',
   'options.cpp',
   'progress.cpp',
-  dependencies: [version_dep, pipeline_dep, marker_dep],
+  dependencies: [version_dep, pipeline_dep, marker_dep, batch_dep],
   include_directories: include_directories('..'),
 )
 

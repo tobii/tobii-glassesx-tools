@@ -1,5 +1,5 @@
 project(
-  'glasses-gaze-overlay',
+  'tobii-glassesx-tools',
   'cpp',
   version: '0.3.1',
   license: 'Apache-2.0',
@@ -59,19 +59,40 @@ version_dep = declare_dependency(
 
 # Every module is a static library exposing an include directory, so a unit test
 # links exactly the module under test and nothing else.
+subdir('src/batch')
 subdir('src/recording')
 subdir('src/timeline')
 subdir('src/gaze')
 subdir('src/marker')
-subdir('src/pipeline')
-subdir('src/cli')
+subdir('src/convert')
+subdir('src/convert_cli')
 
-overlay_executable = executable(
-  'glasses-gaze-overlay',
-  'src/main.cpp',
-  dependencies: [cli_dep],
+convert_executable = executable(
+  'glasses-data-convert',
+  'src/convert_main.cpp',
+  dependencies: [convert_cli_dep],
   install: true,
 )
 
+# The overlay is the one program that needs FFmpeg, and FFmpeg takes a while to build.
+# Leaving the overlay out is something to ask for, never something that happens because
+# FFmpeg is missing: a release built without it would quietly lack a program.
+build_overlay = get_option('overlay')
+
+if build_overlay
+  subdir('src/pipeline')
+  subdir('src/cli')
+
+  overlay_executable = executable(
+    'glasses-gaze-overlay',
+    'src/main.cpp',
+    dependencies: [cli_dep],
+    install: true,
+  )
+endif
+
 subdir('tests/unit')
-subdir('tests/conformance')
+
+if build_overlay
+  subdir('tests/conformance')
+endif

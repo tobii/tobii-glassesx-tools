@@ -2,8 +2,10 @@
 
 ## Specification first
 
-`docs/SPEC.md` defines the required behavior. Implement from it, and if it is unclear
-or wrong, open an issue against it rather than deciding locally in code.
+Each program's specification defines its required behavior: `docs/SPEC.md` for
+`glasses-gaze-overlay` and `docs/SPEC-glasses-data-convert.md` for
+`glasses-data-convert`. Implement from them, and if one is unclear or wrong, open an
+issue against it rather than deciding locally in code.
 
 Write the code here rather than pasting it in from elsewhere. This project is
 Apache-2.0 and the code in `src/` must be ours to license that way.
@@ -12,13 +14,16 @@ Apache-2.0 and the code in `src/` must be ours to license that way.
 
 | Path | Contains |
 | --- | --- |
-| `docs/SPEC.md` | the specification |
+| `docs/SPEC*.md` | the specifications |
+| `src/batch/` | what every program shares: recording arguments, exit status |
 | `src/recording/` | recording directories, schema loading, sidecar decoding |
 | `src/timeline/` | recording origin and frame times |
 | `src/gaze/` | gaze sample selection |
 | `src/marker/` | marker rendering |
 | `src/pipeline/` | decode, composite, encode, mux |
-| `src/cli/` | arguments, batch driver, summary reporting |
+| `src/cli/` | the overlay's arguments, batch driver, summary reporting |
+| `src/convert/` | the converter: records to JSON Lines and CSV |
+| `src/convert_cli/` | the converter's arguments and batch driver |
 | `tests/unit/` | per-module tests, mirroring `src/` |
 | `tests/conformance/` | corpus and its runner |
 | `scripts/` | the pinned FFmpeg build |
@@ -66,9 +71,15 @@ need goes behind those interfaces, as a platform backend.
 The remaining dependencies are subprojects, fetched and built by the configure step.
 The FFmpeg build takes a while; the rest does not, and neither is repeated.
 
+Only `glasses-gaze-overlay` uses FFmpeg. To build the other programs without it, turn
+the overlay off:
+
+    meson setup build -Doverlay=false
+    meson compile -C build
+
 ## Tests
 
-    meson test -C build --suite glasses-gaze-overlay    # unit tests
+    meson test -C build --suite unit           # unit tests
     meson test -C build --suite conformance             # whole recordings
 
 The conformance suite needs an H.264 decoder and encoder and an `ffprobe` to read the
