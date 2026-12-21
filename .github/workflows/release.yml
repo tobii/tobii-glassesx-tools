@@ -135,7 +135,7 @@ jobs:
                 -Dffmpeg_prefix=/src/third_party/ffmpeg \
                 -Dcpp_link_args="-static-libstdc++ -static-libgcc"
               meson compile -C build
-              meson test -C build --suite glasses-gaze-overlay --print-errorlogs
+              meson test -C build --suite unit --print-errorlogs
             '
           sudo chown -R "$(id -u):$(id -g)" build third_party subprojects
 
@@ -153,7 +153,7 @@ jobs:
             meson setup build --buildtype release -Dffmpeg_prefix="$PWD/third_party/ffmpeg"
           fi
           meson compile -C build
-          meson test -C build --suite glasses-gaze-overlay --print-errorlogs
+          meson test -C build --suite unit --print-errorlogs
 
       # Whole recordings through the program that is about to be published, not through
       # one built differently earlier.
@@ -176,13 +176,15 @@ jobs:
       - name: Check the oldest macOS the program runs on
         if: runner.os == 'macOS'
         run: |
-          vtool -show-build ./build/glasses-gaze-overlay
-          found="$(vtool -show-build ./build/glasses-gaze-overlay \
-            | awk '$1 == "minos" {print $2}' | sort -u)"
-          if [ "$found" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
-            echo "expected minos $MACOSX_DEPLOYMENT_TARGET, found: $found" >&2
-            exit 1
-          fi
+          for program in glasses-gaze-overlay glasses-data-convert; do
+            vtool -show-build "./build/$program"
+            found="$(vtool -show-build "./build/$program" \
+              | awk '$1 == "minos" {print $2}' | sort -u)"
+            if [ "$found" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+              echo "$program: expected minos $MACOSX_DEPLOYMENT_TARGET, found: $found" >&2
+              exit 1
+            fi
+          done
 
       # This program ships no codec: decoding and encoding are the platform's. Checked on
       # the program and on the FFmpeg libraries it was linked from, which a release also
@@ -192,6 +194,7 @@ jobs:
           # The program's name, and the libraries' suffix, depend on the platform.
           files=()
           for file in build/glasses-gaze-overlay build/glasses-gaze-overlay.exe \
+            build/glasses-data-convert build/glasses-data-convert.exe \
             third_party/ffmpeg/lib/*.a third_party/ffmpeg/lib/*.lib; do
             if [ -f "$file" ]; then files+=("$file"); fi
           done
@@ -263,8 +266,12 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --notes "Command-line tools for recordings made with Tobii Glasses X.
 
-          This release contains \`glasses-gaze-overlay\`, which draws the wearer's gaze
-          point onto a recording's scene video and saves it as a new video.
+          This release contains two programs:
+
+          - \`glasses-gaze-overlay\` draws the wearer's gaze point onto a recording's
+            scene video and saves it as a new video.
+          - \`glasses-data-convert\` writes a recording's data, such as gaze, IMU and
+            events, as JSON Lines or CSV files, for MATLAB and other tools.
 
           ## Download
 
@@ -277,17 +284,19 @@ jobs:
           ## Get started
 
           1. Extract the archive. It contains a folder named \`tobii-glassesx-tools\`
-             with the program in it.
-          2. Open a terminal in that folder and give the program a recording folder:
+             with the programs in it.
+          2. Open a terminal in that folder and give a program a recording folder:
 
              \`\`\`
              glasses-gaze-overlay path/to/recording
+             glasses-data-convert path/to/recording
              \`\`\`
 
-             The new video is saved next to the recording folder.
+             The new video, or a folder with the data files, is saved next to the
+             recording folder.
 
-          Run \`glasses-gaze-overlay --help\` to see all options, such as cutting out a
-          clip or processing several recordings at once. The
+          Run either program with \`--help\` to see all its options, such as cutting out
+          a clip, writing CSV, or processing several recordings at once. The
           [README](https://github.com/tobii/tobii-glassesx-tools#readme) has more examples.
 
           ### Windows
@@ -315,8 +324,8 @@ jobs:
 
           ### Linux
 
-          The program uses your system's \`ffmpeg\` to read and write video. Install it from your
-          distribution if you don't already have it, for example
+          \`glasses-gaze-overlay\` uses your system's \`ffmpeg\` to read and write video.
+          Install it from your distribution if you don't already have it, for example
           \`sudo apt install ffmpeg\`.
 
           ## Other files
@@ -325,7 +334,7 @@ jobs:
 
           - \`SHA256SUMS\`: checksums for checking that your download is complete and
             unchanged.
-          - \`ffmpeg-*.tar.xz\` and the \`-relinking.tar.gz\` files: the tools use FFmpeg,
-            which is licensed under the LGPL. These files let you rebuild the tools with
-            your own version of FFmpeg." \
+          - \`ffmpeg-*.tar.xz\` and the \`-relinking.tar.gz\` files:
+            \`glasses-gaze-overlay\` uses FFmpeg, which is licensed under the LGPL. These
+            files let you rebuild it with your own version of FFmpeg." \
             release/*

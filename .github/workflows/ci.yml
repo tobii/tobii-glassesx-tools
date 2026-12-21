@@ -171,6 +171,7 @@ jobs:
           # The program's name, and the libraries' suffix, depend on the platform.
           files=()
           for file in build/glasses-gaze-overlay build/glasses-gaze-overlay.exe \
+            build/glasses-data-convert build/glasses-data-convert.exe \
             third_party/ffmpeg/lib/*.a third_party/ffmpeg/lib/*.lib; do
             if [ -f "$file" ]; then files+=("$file"); fi
           done
@@ -179,7 +180,7 @@ jobs:
       - name: Test
         # Our suite only: dependencies register their own tests and their health is
         # not this project's gate.
-        run: meson test -C build --suite glasses-gaze-overlay --print-errorlogs
+        run: meson test -C build --suite unit --print-errorlogs
 
       # Whole recordings through the whole program, compared by where the marker lands
       # and when each frame is -- not by encoded bytes, which differ per platform.
@@ -188,8 +189,10 @@ jobs:
 
       # Reports which decoders and encoders this machine actually offers, which is the
       # first thing asked when output differs between platforms.
-      - name: Executable runs
-        run: ./build/glasses-gaze-overlay --version
+      - name: Executables run
+        run: |
+          ./build/glasses-gaze-overlay --version
+          ./build/glasses-data-convert --version
 
       # Each architecture in the program must ask for exactly the macOS the README
       # promises, so a runner or toolchain change that moves it fails here rather than as
@@ -197,19 +200,23 @@ jobs:
       - name: Check the oldest macOS the program runs on
         if: runner.os == 'macOS'
         run: |
-          vtool -show-build ./build/glasses-gaze-overlay
-          found="$(vtool -show-build ./build/glasses-gaze-overlay \
-            | awk '$1 == "minos" {print $2}' | sort -u)"
-          if [ "$found" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
-            echo "expected minos $MACOSX_DEPLOYMENT_TARGET, found: $found" >&2
-            exit 1
-          fi
+          for program in glasses-gaze-overlay glasses-data-convert; do
+            vtool -show-build "./build/$program"
+            found="$(vtool -show-build "./build/$program" \
+              | awk '$1 == "minos" {print $2}' | sort -u)"
+            if [ "$found" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+              echo "$program: expected minos $MACOSX_DEPLOYMENT_TARGET, found: $found" >&2
+              exit 1
+            fi
+          done
 
       # So the binary can be tried by hand on a machine that has never had a compiler
       # on it, which is the only way to find out what it really depends on.
       - name: Report architectures in the binary
         if: matrix.arch_args
-        run: lipo -info ./build/glasses-gaze-overlay
+        run: |
+          lipo -info ./build/glasses-gaze-overlay
+          lipo -info ./build/glasses-data-convert
 
       # Not from pull requests. A program built from a change nobody has reviewed yet
       # should not be downloadable from this repository; the check is what a reviewer
@@ -218,20 +225,24 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: glasses-gaze-overlay-${{ matrix.name }}
+          name: tobii-glassesx-tools-${{ matrix.name }}
           path: |
             build/glasses-gaze-overlay
             build/glasses-gaze-overlay.exe
+            build/glasses-data-convert
+            build/glasses-data-convert.exe
           if-no-files-found: error
           retention-days: 7
 
       - name: Report what the executable links against
         run: |
-          case "${{ runner.os }}" in
-            Linux)   ldd    build/glasses-gaze-overlay   || true ;;
-            macOS)   otool -L build/glasses-gaze-overlay || true ;;
-            Windows) dumpbin //dependents build/glasses-gaze-overlay.exe || true ;;
-          esac
+          for program in glasses-gaze-overlay glasses-data-convert; do
+            case "${{ runner.os }}" in
+              Linux)   ldd    "build/$program"   || true ;;
+              macOS)   otool -L "build/$program" || true ;;
+              Windows) dumpbin //dependents "build/$program.exe" || true ;;
+            esac
+          done
 
       - name: Upload logs on failure
         if: failure()
@@ -286,7 +297,7 @@ jobs:
                 -Dstrict=false \
                 -Dcpp_link_args="-static-libstdc++ -static-libgcc"
               meson compile -C build
-              meson test -C build --suite glasses-gaze-overlay --print-errorlogs
+              meson test -C build --suite unit --print-errorlogs
             '
 
       # Everything the container wrote is owned by root, including the downloads and the
@@ -303,6 +314,7 @@ jobs:
           # The program's name, and the libraries' suffix, depend on the platform.
           files=()
           for file in build/glasses-gaze-overlay build/glasses-gaze-overlay.exe \
+            build/glasses-data-convert build/glasses-data-convert.exe \
             third_party/ffmpeg/lib/*.a third_party/ffmpeg/lib/*.lib; do
             if [ -f "$file" ]; then files+=("$file"); fi
           done
@@ -311,21 +323,23 @@ jobs:
       # The point of the exercise, so it is asserted rather than hoped for.
       - name: Check what it will run on
         run: |
-          ldd build/glasses-gaze-overlay || true
-
-          if ldd build/glasses-gaze-overlay | grep -q 'libstdc++\|libavcodec'; then
-            echo "expects a library on the host that it should be carrying itself"
-            exit 1
-          fi
-
           limit=2.28
-          highest=$(objdump -T build/glasses-gaze-overlay |
-                    grep -o 'GLIBC_[0-9.]\+' | sed 's/GLIBC_//' | sort -uV | tail -1)
-          echo "oldest C library it will accept: $highest (limit $limit)"
-          if [ "$(printf '%s\n%s\n' "$highest" "$limit" | sort -V | tail -1)" != "$limit" ]; then
-            echo "needs glibc $highest, newer than the $limit floor this job exists to hold"
-            exit 1
-          fi
+          for program in glasses-gaze-overlay glasses-data-convert; do
+            ldd "build/$program" || true
+
+            if ldd "build/$program" | grep -q 'libstdc++\|libavcodec'; then
+              echo "$program expects a library on the host that it should be carrying itself"
+              exit 1
+            fi
+
+            highest=$(objdump -T "build/$program" |
+                      grep -o 'GLIBC_[0-9.]\+' | sed 's/GLIBC_//' | sort -uV | tail -1)
+            echo "$program: oldest C library it will accept: $highest (limit $limit)"
+            if [ "$(printf '%s\n%s\n' "$highest" "$limit" | sort -V | tail -1)" != "$limit" ]; then
+              echo "$program needs glibc $highest, newer than the $limit floor this job exists to hold"
+              exit 1
+            fi
+          done
 
       # On the host, whose C library is a different one from the build's: running here at
       # all is the evidence that the binary travels.
@@ -339,19 +353,19 @@ jobs:
       # executable bit, and a download nobody can run is a poor first impression.
       - name: Package
         run: |
-          mkdir -p dist/glasses-gaze-overlay
-          cp build/glasses-gaze-overlay LICENSE NOTICE dist/glasses-gaze-overlay/
-          chmod +x dist/glasses-gaze-overlay/glasses-gaze-overlay
-          tar -czf glasses-gaze-overlay-linux-x86_64.tar.gz -C dist glasses-gaze-overlay
-          sha256sum glasses-gaze-overlay-linux-x86_64.tar.gz
+          mkdir -p dist/tobii-glassesx-tools
+          cp build/glasses-gaze-overlay build/glasses-data-convert LICENSE NOTICE dist/tobii-glassesx-tools/
+          chmod +x dist/tobii-glassesx-tools/glasses-gaze-overlay dist/tobii-glassesx-tools/glasses-data-convert
+          tar -czf tobii-glassesx-tools-linux-x86_64.tar.gz -C dist tobii-glassesx-tools
+          sha256sum tobii-glassesx-tools-linux-x86_64.tar.gz
 
       # Not from pull requests, for the same reason as above.
       - name: Upload the archive
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: glasses-gaze-overlay-linux-x86_64-portable
-          path: glasses-gaze-overlay-linux-x86_64.tar.gz
+          name: tobii-glassesx-tools-linux-x86_64-portable
+          path: tobii-glassesx-tools-linux-x86_64.tar.gz
           if-no-files-found: error
           retention-days: 7
 

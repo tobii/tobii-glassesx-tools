@@ -50,19 +50,26 @@ trap 'rm -rf "$staging"' EXIT
 payload="$staging/tobii-glassesx-tools"
 mkdir -p "$payload"
 
-# The executable, and the name the build system knows it by, which carries the suffix on
-# Windows. Both the copy below and the link command later need the right one.
+# Every program goes into the one archive. The names the build system knows them by
+# carry the suffix on Windows; the overlay's is also the one the link command is read for
+# below, since it is the only program that links FFmpeg.
+suffix=""
 if [ -f "$build/glasses-gaze-overlay.exe" ]; then
-    program="glasses-gaze-overlay.exe"
-else
-    program="glasses-gaze-overlay"
+    suffix=".exe"
 fi
+program="glasses-gaze-overlay$suffix"
 
-cp "$build/$program" "$payload/"
-chmod +x "$payload/$program" 2>/dev/null || true
+for each in glasses-gaze-overlay glasses-data-convert; do
+    if [ ! -f "$build/$each$suffix" ]; then
+        echo "$build/$each$suffix was not built; a release carries every program" >&2
+        exit 1
+    fi
+    cp "$build/$each$suffix" "$payload/"
+    chmod +x "$payload/$each$suffix" 2>/dev/null || true
+done
 cp "$root/LICENSE" "$root/NOTICE" "$root/README.md" "$payload/"
 
-if [ "$program" = "glasses-gaze-overlay.exe" ]; then
+if [ "$suffix" = ".exe" ]; then
     # zip on Windows, where tar is present but not what people expect to double-click.
     (CDPATH="" cd "$staging" && python3 -c '
 import shutil, sys
@@ -147,9 +154,9 @@ cp "$root/scripts/build-ffmpeg.sh" "$relink/"
 cp "$root/LICENSE" "$root/NOTICE" "$relink/"
 
 cat > "$relink/RELINKING.md" <<EOF
-# Relinking this program against your own FFmpeg
+# Relinking glasses-gaze-overlay against your own FFmpeg
 
-This program links FFmpeg, which is under the LGPL. That license permits it only if you
+glasses-gaze-overlay links FFmpeg, which is under the LGPL. That license permits it only if you
 can replace FFmpeg with a version of your own and rebuild the program around it. Here is
 everything needed to do that.
 
@@ -167,7 +174,8 @@ Platform: ${platform}
 2. Edit \`link-command.txt\` so the FFmpeg library paths point at yours.
 3. Run it from the \`objects\` directory.
 
-The result is this program, linked against your FFmpeg instead of ours.
+The result is glasses-gaze-overlay, linked against your FFmpeg instead of ours. The
+other programs in the release do not use FFmpeg.
 
 The FFmpeg source the release was built from is published as a separate file beside the
 release archives, at the exact revision \`build-ffmpeg.sh\` pins.
