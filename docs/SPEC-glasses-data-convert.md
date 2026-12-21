@@ -134,7 +134,7 @@ One JSON object per record, one record per line, with nothing else on the line.
   exactly only up to 2^53; a string keeps every digit, and the reader converts it.
   Other integers are JSON numbers.
 - `float` and `double` values are JSON numbers, written with the fewest digits that read
-  back as the same value. Not-a-number and the infinities, which JSON numbers cannot
+  back as the same value: a `float` holding 0.1 is `0.1`. Not-a-number and the infinities, which JSON numbers cannot
   express, are the strings `"NaN"`, `"Infinity"` and `"-Infinity"`.
 - Booleans are `true` and `false`.
 - Enum values are written by name; a number the schema does not name is written as the
@@ -149,11 +149,13 @@ This is the proto3 JSON mapping, with the field names kept as declared.
 One header line naming the columns, then one line per record.
 
 - The columns come from the schema, not from the records, so every file of one message
-  has the same columns whatever its records hold.
+  has the same columns whatever its records hold. They are in the order the schema
+  declares the fields, a message field's own columns standing in its place.
 - A message field contributes its fields as columns, named with a dot: `gaze.x`,
   `left.gaze_origin_mm.x`. A message field with no fields contributes no column.
 - A `oneof` contributes one column named after it, holding the name of the member that
-  is set, or empty when none is; its members contribute their own columns as well.
+  is set, or empty when none is. The column comes just before its first member's, with
+  the same dotted prefix. Its members contribute their own columns as well.
 - A field that is not written by §5.1 leaves its columns empty.
 - Integers, 64-bit ones included, are written in decimal. A reader that converts them to
   double loses digits above 2^53, as with JSON numbers; recording timestamps are well
@@ -212,7 +214,13 @@ truncated data file; a `.pb.gz` file not in §2; fields the schema does not decl
 | `--version` | Version. |
 | `-h`, `--help` | Usage. |
 
-## 9. Out of scope
+## 9. Conformance
+
+`tests/convert-conformance/cases/` holds a recording for each rule here that can be
+shown with one, and the output this specification requires from it. Where this document
+and a case disagree, one of them is wrong, and the fix changes both in one commit.
+
+## 10. Out of scope
 
 Selecting, filtering, resampling or aligning data. Timestamps relative to the video, or
 converted to UTC. Reading or converting the video. Reading `recording.json`. Any

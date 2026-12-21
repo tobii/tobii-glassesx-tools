@@ -1,0 +1,6 @@
+{"timestamp_us":"1","started":{}}
+{"timestamp_us":"2","dropped":{"count":3,"info":"late"}}
+{"timestamp_us":"3","dropped":{"count":0,"info":""}}
+{"timestamp_us":"4","note":""}
+{"timestamp_us":"5","where":{"x":0.5,"y":0}}
+{"timestamp_us":"6"}

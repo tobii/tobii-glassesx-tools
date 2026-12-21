@@ -92,6 +92,7 @@ if build_overlay
 endif
 
 subdir('tests/unit')
+subdir('tests/convert-conformance')
 
 if build_overlay
   subdir('tests/conformance')

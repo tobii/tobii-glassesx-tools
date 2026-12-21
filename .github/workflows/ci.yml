@@ -347,7 +347,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - name: Conformance
-        run: python3 tests/conformance/runner/run.py build/glasses-gaze-overlay
+        run: |
+          python3 tests/conformance/runner/run.py build/glasses-gaze-overlay
+          python3 tests/convert-conformance/runner/run.py build/glasses-data-convert
 
       # A tar, not a zip: the archive GitHub wraps artifacts in does not carry the
       # executable bit, and a download nobody can run is a poor first impression.

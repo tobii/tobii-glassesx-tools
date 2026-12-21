@@ -1,0 +1,11 @@
+timestamp_us,text
+1,plain
+2,"a,b"
+3,"say ""hi"""
+4,"two
+lines"
+5,"carriagereturn"
+6,tab	here and \ back
+7,bell
+8,Göteborg – 視線
+9, spaced 

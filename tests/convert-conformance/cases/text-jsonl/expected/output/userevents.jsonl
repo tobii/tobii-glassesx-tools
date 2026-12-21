@@ -1,0 +1,9 @@
+{"timestamp_us":"1","text":"plain"}
+{"timestamp_us":"2","text":"a,b"}
+{"timestamp_us":"3","text":"say \"hi\""}
+{"timestamp_us":"4","text":"two\nlines"}
+{"timestamp_us":"5","text":"carriage\rreturn"}
+{"timestamp_us":"6","text":"tab\there and \\ back"}
+{"timestamp_us":"7","text":"bell\u0007"}
+{"timestamp_us":"8","text":"Göteborg – 視線"}
+{"timestamp_us":"9","text":" spaced "}

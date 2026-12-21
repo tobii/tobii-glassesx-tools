@@ -1,0 +1,22 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message Point2D {
+  float x = 1;
+  float y = 2;
+}
+message GlassesEvent {
+  int64 timestamp_us = 1;
+  oneof event {
+    Started started = 2;
+    Dropped dropped = 3;
+    string note = 4;
+  }
+  Point2D where = 5;
+}
+message Started {
+}
+message Dropped {
+  int32 count = 1;
+  string info = 2;
+}

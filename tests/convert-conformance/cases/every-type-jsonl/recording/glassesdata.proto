@@ -1,0 +1,23 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+enum Kind { KIND_UNSPECIFIED = 0; KIND_MARK = 1; KIND_NOTE = 2; }
+message UserEvent {
+  int64 timestamp_us = 1;
+  int32 i32 = 2;
+  int64 i64 = 3;
+  uint32 u32 = 4;
+  uint64 u64 = 5;
+  sint32 s32 = 6;
+  sint64 s64 = 7;
+  fixed32 f32 = 8;
+  fixed64 f64 = 9;
+  sfixed32 sf32 = 10;
+  sfixed64 sf64 = 11;
+  float single = 12;
+  double twice = 13;
+  bool flag = 14;
+  string text = 15;
+  bytes blob = 16;
+  Kind kind = 17;
+}

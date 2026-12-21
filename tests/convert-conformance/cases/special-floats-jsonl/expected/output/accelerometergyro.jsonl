@@ -1,0 +1,7 @@
+{"timestamp_us":"1","single":"NaN","twice":"NaN"}
+{"timestamp_us":"2","single":"Infinity","twice":"Infinity"}
+{"timestamp_us":"3","single":"-Infinity","twice":"-Infinity"}
+{"timestamp_us":"4","single":0.1,"twice":0.1}
+{"timestamp_us":"5","single":1024,"twice":1024}
+{"timestamp_us":"6","single":-0.00123,"twice":123456.789}
+{"timestamp_us":"7","single":65504,"twice":0.3333333333333333}

@@ -1,0 +1,22 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message Point2D {
+  float x = 1;
+  float y = 2;
+}
+message Gaze2D {
+  int64 timestamp_us = 1;
+  Point2D gaze = 2;
+  bool valid = 3;
+}
+message Magnetometer {
+  int64 timestamp_us = 1;
+  float x = 2;
+  float y = 3;
+  float z = 4;
+}
+message UtcTimeMapping {
+  int64 timestamp_us = 1;
+  int64 utc_us = 2;
+}

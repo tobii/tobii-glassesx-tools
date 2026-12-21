@@ -1,0 +1,15 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message Point2D {
+  float x = 1;
+  float y = 2;
+}
+message Gaze3D {
+  int64 timestamp_us = 1;
+  repeated int32 numbers = 2;
+  repeated int64 big = 3;
+  repeated string words = 4;
+  repeated Point2D points = 5;
+  map<string, int32> tally = 6;
+}

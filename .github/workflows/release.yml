@@ -158,14 +158,15 @@ jobs:
       # Whole recordings through the program that is about to be published, not through
       # one built differently earlier.
       #
-      # On Linux the runner is called directly. The build was configured inside the
-      # container, which has no ffprobe, so the build defines no conformance test there,
-      # and Meson run out here would try to reconfigure with the container's paths.
+      # On Linux the runners are called directly. The build was configured inside the
+      # container, which has no ffprobe, so the build defines no overlay conformance test
+      # there, and Meson run out here would try to reconfigure with the container's paths.
       # The program is built to run on any distribution, so it is tested on this one.
       - name: Conformance
         run: |
           if [ "${{ runner.os }}" = "Linux" ]; then
             python3 tests/conformance/runner/run.py build/glasses-gaze-overlay
+            python3 tests/convert-conformance/runner/run.py build/glasses-data-convert
           else
             meson test -C build --suite conformance --print-errorlogs -v
           fi
