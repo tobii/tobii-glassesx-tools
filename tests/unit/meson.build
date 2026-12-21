@@ -1,7 +1,7 @@
 catch2 = dependency('catch2-with-main', fallback: ['catch2', 'catch2_with_main_dep'])
 
 unit_tests = {
-  'batch-arguments': {'sources': ['batch_arguments_test.cpp'], 'deps': [batch_dep]},
+  'batch-arguments': {'sources': ['batch_arguments_test.cpp'], 'deps': [batch_dep, zlib_dep]},
   'recording-stream': {'sources': ['recording_stream_test.cpp'], 'deps': [recording_dep]},
   'recording-schema': {'sources': ['recording_schema_test.cpp'], 'deps': [recording_dep]},
   'recording-decode': {'sources': ['recording_decode_test.cpp'], 'deps': [recording_dep]},
