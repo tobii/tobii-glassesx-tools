@@ -515,6 +515,33 @@ def check_naming(program: Path) -> list[str]:
     return []
 
 
+def check_foreign_names(program: Path) -> list[str]:
+    """Folder names outside ASCII, for the recording and for the folder holding it.
+
+    Windows gives a program its arguments in a legacy code page unless told otherwise, so
+    these failed there, or ended the program, while working everywhere else.
+    """
+    forced = os.environ.get("GGO_CONFORMANCE_ENCODER")
+    source = CASES / "validity-declared" / "recording"
+    encoder = ["--encoder", forced] if forced else []
+
+    # One with a letter from Western Europe, one in Japanese: no single legacy Windows
+    # code page holds both.
+    for name in ("G\u00f6teborg", "\u8996\u7dda"):
+        with tempfile.TemporaryDirectory() as work:
+            recording = Path(work) / name / name
+            shutil.copytree(source, recording)
+            run = subprocess.run([str(program), "--force", *encoder, str(recording)],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            if run.returncode != 0:
+                return [f"{name!a}: exit status {run.returncode}: {run.stderr.strip()!a}"]
+            beside = sorted(q.name for q in recording.parent.iterdir())
+            if beside != sorted([name, f"{name}-gaze-overlay.mp4"]):
+                return [f"{name!a}: the folder holds {ascii(beside)}"]
+
+    return []
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -531,7 +558,8 @@ def main() -> int:
     worst = 0
 
     if not wanted:
-        for label, check in (("batch", check_batch), ("naming", check_naming)):
+        for label, check in (("batch", check_batch), ("naming", check_naming),
+                             ("foreign-names", check_foreign_names)):
             failures = check(program)
             if failures:
                 worst = 1

@@ -18,9 +18,9 @@ Run them with `meson test -C build --suite conformance`, or directly:
 
     python3 tests/convert-conformance/runner/run.py build/glasses-data-convert [case ...]
 
-The runner also checks two things no single case can: several recordings in one run,
-named by an unexpanded wildcard and with a trailing separator, one of them failing; and
-a recording that does not exist.
+The runner also checks three things no single case can: several recordings in one run,
+named by an unexpanded wildcard and with a trailing separator, one of them failing;
+folder names with letters outside ASCII; and a recording that does not exist.
 
 ## How outputs are compared
 

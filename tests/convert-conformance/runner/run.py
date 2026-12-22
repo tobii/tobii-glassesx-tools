@@ -26,6 +26,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 CASES = ROOT / "tests" / "convert-conformance" / "cases"
 
+# Folder names no single legacy Windows code page can hold together: one with a letter
+# from Western Europe, one in Japanese.
+FOREIGN_NAMES = ["G\u00f6teborg", "\u8996\u7dda"]
+
 SUMMARY = re.compile(r"^\d+ of \d+ recordings? converted$")
 
 
@@ -188,6 +192,49 @@ def check_batch(program: Path) -> list[str]:
         return failures
 
 
+def check_foreign_names(program: Path) -> list[str]:
+    """Folder names outside ASCII, as the recording, the parent of one, and the destination.
+
+    Windows gives a program its arguments in a legacy code page unless told otherwise, so
+    these failed there, or ended the program, while working everywhere else.
+    """
+    good = CASES / "recording-jsonl"
+    bad = CASES / "no-data-files"
+    failures = []
+
+    for name in FOREIGN_NAMES:
+        with tempfile.TemporaryDirectory() as work:
+            parent = Path(work) / name
+            shutil.copytree(good / "recording", parent / name)
+            shutil.copytree(bad / "recording", parent / f"{name}-broken")
+            out = parent / "out"
+            out.mkdir()
+
+            # Beside the recording, found through a wildcard, and into a named folder.
+            for args, output in (([str(parent / name)], parent / f"{name}-data"),
+                                 ([str(parent / f"{name[0]}*{name[-1]}")], parent / f"{name}-data"),
+                                 (["--output", str(out), str(parent / name)], out / f"{name}-data")):
+                run = subprocess.run([str(program), *args], capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace", timeout=120)
+                if run.returncode != 0:
+                    failures.append(f"{name!a}: exit status {run.returncode}: {run.stderr.strip()!a}")
+                elif not output.is_dir():
+                    failures.append(f"{name!a}: no output folder; the parent holds "
+                                    f"{ascii(sorted(p.name for p in parent.iterdir()))}")
+                else:
+                    failures += compare_folder(output, good / "expected" / "output")
+                    shutil.rmtree(output)
+
+            # A message has to name the recording legibly too.
+            broken = str(parent / f"{name}-broken")
+            run = subprocess.run([str(program), broken], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=120)
+            if run.returncode != 1 or broken not in run.stderr:
+                failures.append(f"{name!a}: a failing recording gave exit status {run.returncode}, "
+                                f"expected 1 and its name: {run.stderr.strip()!a}")
+    return failures
+
+
 def check_not_a_directory(program: Path) -> list[str]:
     """SPEC 7: a recording that is not there fails, and says which."""
     with tempfile.TemporaryDirectory() as work:
@@ -219,6 +266,7 @@ def main() -> int:
     checks = [(case.name, lambda case=case: check_case(program, case)) for case in cases]
     if not wanted:
         checks += [("batch", lambda: check_batch(program)),
+                   ("foreign-names", lambda: check_foreign_names(program)),
                    ("not-a-directory", lambda: check_not_a_directory(program))]
 
     worst = 0

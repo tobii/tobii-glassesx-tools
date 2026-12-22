@@ -14,7 +14,7 @@ Download the archive for your computer from the
 
 | Platform | Requirements |
 | --- | --- |
-| Windows | 64-bit (x86_64) |
+| Windows | 64-bit (x86_64), Windows 10 version 1903 or newer |
 | macOS | macOS 14 or newer, Apple Silicon or Intel |
 | Linux | x86_64, glibc 2.28 or newer (all current mainstream distributions), and `ffmpeg` installed |
 

@@ -67,10 +67,25 @@ subdir('src/marker')
 subdir('src/convert')
 subdir('src/convert_cli')
 
+# Without this, both programs fail on Windows for a recording whose path holds letters
+# outside the system's own language: see the manifest itself. Embedded by the linker,
+# which merges it with the one it writes anyway.
+manifest_link_args = []
+manifest_files = []
+if host_machine.system() == 'windows' and cpp.get_argument_syntax() == 'msvc'
+  manifest_link_args = [
+    '/MANIFEST:EMBED',
+    '/MANIFESTINPUT:' + meson.current_source_dir() / 'src' / 'utf8.manifest',
+  ]
+  manifest_files = files('src/utf8.manifest')
+endif
+
 convert_executable = executable(
   'glasses-data-convert',
   'src/convert_main.cpp',
   dependencies: [convert_cli_dep],
+  link_args: manifest_link_args,
+  link_depends: manifest_files,
   install: true,
 )
 
@@ -87,6 +102,8 @@ if build_overlay
     'glasses-gaze-overlay',
     'src/main.cpp',
     dependencies: [cli_dep],
+    link_args: manifest_link_args,
+    link_depends: manifest_files,
     install: true,
   )
 endif
