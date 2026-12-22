@@ -1,0 +1,11 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message Eye {
+  float pupil = 1;
+  repeated float glints = 2;
+}
+message Gaze3D {
+  int64 timestamp_us = 1;
+  Eye left = 2;
+}

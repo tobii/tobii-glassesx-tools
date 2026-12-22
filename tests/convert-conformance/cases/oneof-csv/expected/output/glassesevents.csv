@@ -1,0 +1,7 @@
+timestamp_us,event,dropped.count,dropped.info,note,where.x,where.y
+1,started,,,,,
+2,dropped,3,late,,,
+3,dropped,0,,,,
+4,note,,,,,
+5,,,,,0.5,0
+6,,,,,,

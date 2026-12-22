@@ -1,0 +1,11 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message Node {
+  int32 value = 1;
+  Node next = 2;
+}
+message SceneCameraData {
+  int64 timestamp_us = 1;
+  Node chain = 2;
+}

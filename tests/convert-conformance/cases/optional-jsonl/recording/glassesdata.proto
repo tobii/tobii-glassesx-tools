@@ -1,0 +1,10 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message Magnetometer {
+  int64 timestamp_us = 1;
+  optional float x = 2;
+  optional int32 count = 3;
+  optional string note = 4;
+  int32 plain = 5;
+}

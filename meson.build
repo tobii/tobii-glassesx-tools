@@ -1,5 +1,5 @@
 project(
-  'glasses-gaze-overlay',
+  'tobii-glassesx-tools',
   'cpp',
   version: '0.3.1',
   license: 'Apache-2.0',
@@ -59,19 +59,58 @@ version_dep = declare_dependency(
 
 # Every module is a static library exposing an include directory, so a unit test
 # links exactly the module under test and nothing else.
+subdir('src/batch')
 subdir('src/recording')
 subdir('src/timeline')
 subdir('src/gaze')
 subdir('src/marker')
-subdir('src/pipeline')
-subdir('src/cli')
+subdir('src/convert')
+subdir('src/convert_cli')
 
-overlay_executable = executable(
-  'glasses-gaze-overlay',
-  'src/main.cpp',
-  dependencies: [cli_dep],
+# Without this, both programs fail on Windows for a recording whose path holds letters
+# outside the system's own language: see the manifest itself. Embedded by the linker,
+# which merges it with the one it writes anyway.
+manifest_link_args = []
+manifest_files = []
+if host_machine.system() == 'windows' and cpp.get_argument_syntax() == 'msvc'
+  manifest_link_args = [
+    '/MANIFEST:EMBED',
+    '/MANIFESTINPUT:' + meson.current_source_dir() / 'src' / 'utf8.manifest',
+  ]
+  manifest_files = files('src/utf8.manifest')
+endif
+
+convert_executable = executable(
+  'glasses-data-convert',
+  'src/convert_main.cpp',
+  dependencies: [convert_cli_dep],
+  link_args: manifest_link_args,
+  link_depends: manifest_files,
   install: true,
 )
 
+# The overlay is the one program that needs FFmpeg, and FFmpeg takes a while to build.
+# Leaving the overlay out is something to ask for, never something that happens because
+# FFmpeg is missing: a release built without it would quietly lack a program.
+build_overlay = get_option('overlay')
+
+if build_overlay
+  subdir('src/pipeline')
+  subdir('src/cli')
+
+  overlay_executable = executable(
+    'glasses-gaze-overlay',
+    'src/main.cpp',
+    dependencies: [cli_dep],
+    link_args: manifest_link_args,
+    link_depends: manifest_files,
+    install: true,
+  )
+endif
+
 subdir('tests/unit')
-subdir('tests/conformance')
+subdir('tests/convert-conformance')
+
+if build_overlay
+  subdir('tests/conformance')
+endif

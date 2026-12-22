@@ -1,0 +1,5 @@
+timestamp_us,gaze.x,gaze.y,valid
+1000,0.5,0.25,true
+1004,,,false
+1008,0,0,false
+996,1,0.75,true

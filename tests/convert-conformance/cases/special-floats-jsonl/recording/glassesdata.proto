@@ -1,0 +1,8 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message AccelerometerGyro {
+  int64 timestamp_us = 1;
+  float single = 2;
+  double twice = 3;
+}

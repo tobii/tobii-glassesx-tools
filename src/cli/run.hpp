@@ -1,5 +1,7 @@
 #pragma once
 
+#include "batch/status.hpp"
+
 #include <iosfwd>
 #include <span>
 #include <string_view>
@@ -7,17 +9,7 @@
 namespace ggo::cli
 {
 
-/// Exit status of one invocation. Values are the process exit codes.
-enum class Status
-{
-    Ok = 0,
-
-    /// At least one recording could not be transcoded. Distinct from a usage error:
-    /// the request was understood, and the work is what failed.
-    Failed = 1,
-
-    UsageError = 2,
-};
+using Status = batch::Status;
 
 /// Text printed by --version: the program, its version, and the encoders available.
 std::string_view versionText();

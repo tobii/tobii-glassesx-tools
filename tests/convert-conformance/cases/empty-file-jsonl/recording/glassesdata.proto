@@ -1,0 +1,12 @@
+syntax = "proto3";
+package com.tobii.glasses.data;
+
+message Point2D {
+  float x = 1;
+  float y = 2;
+}
+message Gaze2D {
+  int64 timestamp_us = 1;
+  Point2D gaze = 2;
+  bool valid = 3;
+}
